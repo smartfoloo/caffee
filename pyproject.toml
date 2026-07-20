@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "caffee"
+version = "0.1.0"
+description = "Auto-reconnect for Wi2 cafe captive portals"
+requires-python = ">=3.11"
+dependencies = [
+    "requests>=2.28",
+]
+
+[project.optional-dependencies]
+capture = ["mitmproxy>=10"]
+browser = ["playwright>=1.40"]
+
+[project.scripts]
+caffee = "caffee.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["caffee*"]
