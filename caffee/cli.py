@@ -53,6 +53,21 @@ def main(argv: list[str] | None = None) -> int:
         help="keep polling until a portal appears (start this, then join the wifi)",
     )
 
+    run = sub.add_parser(
+        "run", help="stay online: watch the network and log back in as needed"
+    )
+    run.add_argument(
+        "--once",
+        action="store_true",
+        help="run a single check and exit (useful for testing)",
+    )
+
+    sub.add_parser("install", help="start caffee at login (installs a LaunchAgent)")
+    sub.add_parser("uninstall", help="stop caffee starting at login")
+
+    svc = sub.add_parser("service", help="inspect the background service")
+    svc.add_argument("action", choices=["status"], nargs="?", default="status")
+
     sub.add_parser(
         "netinfo", help="dump DHCP/route info incl. the captive-portal URL"
     )
@@ -71,6 +86,32 @@ def main(argv: list[str] | None = None) -> int:
             acknowledged=args.acknowledged,
         )
         return 0
+
+    if args.command == "run":
+        from caffee import daemon
+
+        try:
+            return daemon.run(once=args.once)
+        except daemon.AlreadyRunning as exc:
+            print(f"{exc}\nStop it with `caffee uninstall`, or kill the other process.")
+            return 1
+        except KeyboardInterrupt:
+            return 0
+
+    if args.command == "install":
+        from caffee import service
+
+        return service.install()
+
+    if args.command == "uninstall":
+        from caffee import service
+
+        return service.uninstall()
+
+    if args.command == "service":
+        from caffee import service
+
+        return service.status()
 
     if args.command == "recon":
         return _recon(args.url, args.wait)

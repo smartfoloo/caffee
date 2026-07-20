@@ -7,7 +7,7 @@ import re
 
 import requests
 
-from caffee.errors import NetworkBlip, PortalChanged
+from caffee.errors import LoginRejected, NetworkBlip, PortalChanged
 from caffee.handlers.base import PortalContext, check_wi2_result, register
 
 log = logging.getLogger(__name__)
@@ -74,6 +74,11 @@ class Wi2Shinkansen:
         from caffee.config import load
 
         email = load().login_email
+        if not email or email == "a@example.com":
+            raise LoginRejected(
+                f"{self.name}: no login email configured; set [login] email in "
+                "~/.config/caffee/config.toml"
+            )
         _post(
             ctx,
             "/wi2auth/shin_xhr/login",
@@ -115,6 +120,7 @@ class Wi2Generic:
         ordered = sorted(set(methods), key=lambda m: m == "onetap")
 
         errors = []
+        all_rejected = True
         for method in ordered:
             params = {"agree": "1"} if method == "onetap" else {}
             try:
@@ -125,8 +131,11 @@ class Wi2Generic:
                     f"{self.name}[{method}]",
                 )
                 return
-            except PortalChanged as exc:
+            except (PortalChanged, LoginRejected) as exc:
+                all_rejected = all_rejected and isinstance(exc, LoginRejected)
                 errors.append(str(exc))
                 continue
 
+        if all_rejected:
+            raise LoginRejected(f"{self.name}: every discovered method was rejected: {errors}")
         raise PortalChanged(f"{self.name}: every discovered method failed: {errors}")

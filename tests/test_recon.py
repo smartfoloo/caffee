@@ -84,3 +84,40 @@ def test_follow_does_not_loop_forever(monkeypatch):
 
     _install(monkeypatch, router)
     assert len(recon.follow("http://loop/")) == recon.MAX_HOPS
+
+
+def test_verify_for_ip_literal_is_false():
+    assert recon._verify_for("https://192.168.1.1/") is False
+    assert recon._verify_for("http://10.0.0.1/portal") is False
+
+
+def test_verify_for_hostname_is_true():
+    assert recon._verify_for("https://service.wi2.ne.jp/portal") is True
+    assert recon._verify_for("http://captive.apple.com/hotspot-detect.html") is True
+
+
+def test_follow_disables_verification_for_ip_literal_url(monkeypatch):
+    """A gateway probe's bare-IP portal URL must be fetchable, not SSL-rejected."""
+    calls = []
+
+    def router(url, **kw):
+        calls.append(kw)
+        return FakeResponse(200, "<html>done</html>", {}, url)
+
+    _install(monkeypatch, router)
+    recon.follow("https://192.168.1.1/")
+
+    assert calls[0]["verify"] is False
+
+
+def test_follow_verifies_for_hostname_url(monkeypatch):
+    calls = []
+
+    def router(url, **kw):
+        calls.append(kw)
+        return FakeResponse(200, "<html>done</html>", {}, url)
+
+    _install(monkeypatch, router)
+    recon.follow("https://service.wi2.ne.jp/portal")
+
+    assert calls[0]["verify"] is True

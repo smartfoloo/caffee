@@ -18,6 +18,12 @@ LOG_FILE = STATE_DIR / "caffee.log"
 CAPTURE_DIR = STATE_DIR / "captures"
 FAILURE_DIR = STATE_DIR / "failures"
 PROXY_BACKUP = STATE_DIR / "proxy-backup.json"
+LOCK_FILE = STATE_DIR / "daemon.lock"
+
+LAUNCH_AGENT_LABEL = "com.caffee.agent"
+LAUNCH_AGENT_PLIST = (
+    Path.home() / "Library/LaunchAgents" / f"{LAUNCH_AGENT_LABEL}.plist"
+)
 
 
 def ensure_dirs() -> None:

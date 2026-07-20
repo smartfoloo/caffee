@@ -1,12 +1,13 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 import requests
 
-from caffee.errors import NetworkBlip, PortalChanged
+from caffee.errors import LoginRejected, NetworkBlip, PortalChanged
 from caffee.handlers import candidates, registry
 from caffee.handlers.base import PortalContext, check_wi2_result
-from caffee.handlers.wi2 import Wi2Generic, Wi2OneTap
+from caffee.handlers.wi2 import Wi2Generic, Wi2OneTap, Wi2Shinkansen
 
 # Verbatim from Veloce's login-min.js
 # (service.wi2.ne.jp/freewifi/veloce-wifi/js/login-min.js)
@@ -42,6 +43,19 @@ class FakeSession:
         return self.response
 
 
+class MethodAwareSession:
+    """Responds differently per login_method, so the test does not depend on
+    the (unordered) set iteration order Wi2Generic tries methods in."""
+
+    def __init__(self, responses: dict):
+        self.responses = responses
+        self.calls = []
+
+    def post(self, url, json=None, timeout=None):
+        self.calls.append({"url": url, "json": json})
+        return self.responses[json["login_method"]]
+
+
 def veloce_ctx(session):
     return PortalContext(
         session=session,
@@ -71,20 +85,28 @@ def test_onetap_matches_veloce_and_sends_the_exact_payload():
 def test_http_200_with_result_false_is_a_failure():
     """The wicafe bug: Wi2 rejects a login with HTTP 200 and result:false.
 
-    wicafe checks only the status code and reports success.
+    wicafe checks only the status code and reports success. The portal
+    understood the request and said no, so this is a rejection, not a drift.
     """
     session = FakeSession(
         FakeResponse(200, {"result": False, "message": "接続できませんでした"})
     )
     ctx = veloce_ctx(session)
 
-    with pytest.raises(PortalChanged, match="rejected"):
+    with pytest.raises(LoginRejected, match="rejected"):
         Wi2OneTap().login(ctx)
 
 
 @pytest.mark.parametrize("value", [1, "1", True, "true"])
 def test_all_success_forms_the_portal_accepts(value):
     check_wi2_result(FakeResponse(200, {"result": value}), "test")
+
+
+def test_result_false_is_login_rejected():
+    with pytest.raises(LoginRejected, match="rejected"):
+        check_wi2_result(
+            FakeResponse(200, {"result": False, "message": "quota exceeded"}), "t"
+        )
 
 
 def test_non_json_response_is_portal_changed():
@@ -132,4 +154,70 @@ def test_candidates_for_veloce():
     ctx = veloce_ctx(FakeSession(FakeResponse(200, {"result": True})))
     names = [h.name for h in candidates(ctx)]
     assert names[0] == "wi2-onetap"
+    assert "wi2-generic" in names
+
+
+def test_generic_raises_login_rejected_when_every_method_was_rejected():
+    session = FakeSession(FakeResponse(200, {"result": False, "message": "no quota"}))
+    ctx = PortalContext(
+        session=session,
+        portal_url="https://service.wi2.ne.jp/freewifi/multi/",
+        html="login_method:\"alpha\" ... login_method:\"beta\"",
+    )
+    with pytest.raises(LoginRejected, match="rejected"):
+        Wi2Generic().login(ctx)
+
+
+def test_generic_raises_portal_changed_when_failures_are_not_uniform():
+    session = MethodAwareSession(
+        {
+            "alpha": FakeResponse(200, {"result": False, "message": "no quota"}),
+            "beta": FakeResponse(502, {"result": True}),
+        }
+    )
+    ctx = PortalContext(
+        session=session,
+        portal_url="https://service.wi2.ne.jp/freewifi/multi/",
+        html="login_method:\"alpha\" ... login_method:\"beta\"",
+    )
+    with pytest.raises(PortalChanged, match="every discovered method failed"):
+        Wi2Generic().login(ctx)
+
+
+def shinkansen_ctx(session):
+    return PortalContext(
+        session=session,
+        portal_url="https://service.wi2.ne.jp/shinkansen/",
+        html="lgovpre",
+    )
+
+
+@pytest.mark.parametrize("email", ["", "a@example.com"])
+def test_shinkansen_unconfigured_email_is_rejected_without_a_request(monkeypatch, email):
+    monkeypatch.setattr(
+        "caffee.config.load", lambda path=None: SimpleNamespace(login_email=email)
+    )
+    session = FakeSession(FakeResponse(200, {"result": True}))
+
+    with pytest.raises(LoginRejected, match="email"):
+        Wi2Shinkansen().login(shinkansen_ctx(session))
+
+    assert session.calls == []
+
+
+def test_shinkansen_logs_in_with_a_configured_email(monkeypatch):
+    monkeypatch.setattr(
+        "caffee.config.load", lambda path=None: SimpleNamespace(login_email="me@example.jp")
+    )
+    session = FakeSession(FakeResponse(200, {"result": True}))
+
+    Wi2Shinkansen().login(shinkansen_ctx(session))
+
+    assert session.calls[0]["json"]["login_params"]["email"] == "me@example.jp"
+
+
+def test_handler_auto_discovery_registers_wi2_handlers():
+    names = [h.name for h in registry()]
+    assert "wi2-onetap" in names
+    assert "wi2-shinkansen" in names
     assert "wi2-generic" in names

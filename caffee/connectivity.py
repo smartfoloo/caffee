@@ -230,7 +230,11 @@ def probe(endpoints=ENDPOINTS, timeout: int = TIMEOUT) -> Probe:
             log.debug("%s unreachable: %s", endpoint.url, exc)
             if transport_failures >= 2:
                 # Do not call this offline yet: a captive portal that blocks
-                # DNS looks identical to a dead network from up here.
+                # DNS looks identical to a dead network from up here. But if
+                # an earlier endpoint already revealed a portal, don't throw
+                # that evidence away chasing IP probes.
+                if portal is not None:
+                    return portal
                 return _probe_by_ip(timeout)
             continue
 

@@ -36,10 +36,60 @@ Safe to run anywhere — it changes nothing.
 
 | command | what it does |
 |---|---|
+| `caffee run` | stay online: watch the network, log back in when needed |
+| `caffee install` | run `caffee run` at login, forever (LaunchAgent) |
+| `caffee uninstall` | stop it starting at login |
+| `caffee service` | is the background service loaded, and running? |
 | `caffee status` | current Wi-Fi, network, proxy state |
 | `caffee recon` | look at a café's login page and figure out how it works |
 | `caffee netinfo` | low-level network details (DHCP, gateway, DNS) |
 | `caffee unproxy` | emergency: undo a proxy change that got left behind |
+
+## Staying online
+
+```sh
+.venv/bin/caffee run          # foreground, Ctrl-C to stop — watch it work first
+.venv/bin/caffee install      # then hand it to launchd
+```
+
+`install` is the step that makes caffee automatic. Installing the Python package
+gives you a command and nothing else; nothing runs in the background until you
+run `install`.
+
+Once installed it starts at login, restarts if it exits, and logs to
+`~/.local/state/caffee/caffee.log`.
+
+**Wi2 free sessions expire after about an hour.** caffee doesn't track that
+clock — an expired session looks exactly like a fresh arrival, because the next
+plain-HTTP request gets intercepted again. It polls every 30s, sees the portal,
+and logs back in. The same code path covers a dropped connection and walking
+into a different café.
+
+It only logs in on the SSIDs in `known_ssids` (see Config below). On any other
+captive portal it notes what it saw and does nothing — accepting terms of
+service is your call, not the daemon's.
+
+If the connection drops entirely, it rejoins the strongest known SSID after 3
+failed checks, and bounces the radio if the rejoin doesn't take.
+
+## Config
+
+Optional, at `~/.config/caffee/config.toml`. The defaults work unconfigured.
+
+```toml
+poll_interval_online = 30      # seconds between checks while online
+poll_interval_portal = 3       # seconds between checks while logging in
+
+[wifi]
+known_ssids = ["Wi2premium", "Wi2_free_at_STARBUCKS"]
+rejoin_after_failures = 3
+
+[login]
+email = "a@example.com"        # only used by the Shinkansen flow
+
+[notify]
+on_reconnect = true            # macOS notification when it reconnects you
+```
 
 ## Teaching caffee a new café
 
@@ -59,17 +109,19 @@ becomes a supported café.
 
 ## Status
 
-Not finished. The login logic works and is tested; the always-on background
-service isn't wired up yet.
-
 | part | state |
 |---|---|
 | Wi-Fi control (join, scan, power) | done |
 | Connectivity detection | done |
 | `recon` portal inspection | done |
 | Login handlers (Wi2 onetap, Shinkansen, generic) | done |
-| The background loop that ties it together | **not yet** |
-| Auto-start at login | **not yet** |
+| The background loop that ties it together | done |
+| Auto-start at login | done |
+
+The loop is tested against fakes, not yet against a full hour of real café
+uptime. The piece most likely to need adjusting is which handler matches at a
+venue that isn't Veloce — if that happens, `caffee recon` on that network will
+say why.
 
 ## Notes from testing on real Wi2 networks
 

@@ -12,7 +12,7 @@ from typing import Callable, Protocol, runtime_checkable
 
 import requests
 
-from caffee.errors import PortalChanged
+from caffee.errors import LoginRejected, PortalChanged
 
 log = logging.getLogger(__name__)
 
@@ -87,4 +87,4 @@ def check_wi2_result(response: requests.Response, who: str) -> None:
         return
 
     message = payload.get("message") or payload.get("error") or "no message"
-    raise PortalChanged(f"{who}: portal rejected the login ({message})", response=response)
+    raise LoginRejected(f"{who}: portal rejected the login ({message})")

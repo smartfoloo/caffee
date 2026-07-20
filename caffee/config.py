@@ -27,8 +27,7 @@ class Config:
     interface: str = "auto"
     known_ssids: list[str] = field(default_factory=lambda: list(DEFAULT_SSIDS))
     rejoin_after_failures: int = 3
-    browser_fallback: bool = True
-    login_email: str = "a@example.com"
+    login_email: str = ""
     notify_on_reconnect: bool = True
 
 
@@ -53,7 +52,6 @@ def load(path=None) -> Config:
         interface=wifi.get("interface", "auto"),
         known_ssids=wifi.get("known_ssids", list(DEFAULT_SSIDS)),
         rejoin_after_failures=wifi.get("rejoin_after_failures", 3),
-        browser_fallback=login.get("browser_fallback", True),
-        login_email=login.get("email", "a@example.com"),
+        login_email=login.get("email", ""),
         notify_on_reconnect=notify.get("on_reconnect", True),
     )

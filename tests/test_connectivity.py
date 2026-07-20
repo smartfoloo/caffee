@@ -191,6 +191,27 @@ def test_gateway_answering_http_is_worth_reporting(monkeypatch):
     assert "10.0.0.1" in result.detail
 
 
+def test_portal_found_before_transport_failures_is_not_discarded(monkeypatch):
+    """A portal seen on one endpoint must survive later transport failures.
+
+    Regression: transport_failures >= 2 used to unconditionally fall through
+    to _probe_by_ip(), discarding portal evidence already gathered.
+    """
+    monkeypatch.setattr(connectivity.random, "shuffle", lambda seq: None)
+
+    apple, gstatic, neverssl = connectivity.ENDPOINTS
+    mapping = {
+        apple.url: FakeResponse(302, "", {"Location": "https://service.wi2.ne.jp/x"}),
+        gstatic.url: requests.ConnectTimeout("blocked"),
+        neverssl.url: requests.ConnectTimeout("blocked"),
+    }
+    responder(mapping, monkeypatch)
+
+    result = connectivity.probe()
+    assert result.status is Status.PORTAL
+    assert result.portal_url == "https://service.wi2.ne.jp/x"
+
+
 def test_unreachable_gateway_falls_through_to_public_ips(monkeypatch):
     from caffee import netinfo
 

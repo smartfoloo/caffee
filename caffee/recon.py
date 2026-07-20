@@ -10,6 +10,7 @@ about the system.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import re
@@ -32,6 +33,22 @@ LOGIN_METHOD_RE = re.compile(r"""login_method["'\s:=]+["']([A-Za-z0-9_-]+)["']""
 AUTH_ENDPOINT_RE = re.compile(r"""["'](/[A-Za-z0-9_/-]*(?:auth|login)[A-Za-z0-9_/-]*)["']""")
 SCRIPT_SRC_RE = re.compile(r"""<script[^>]+src=["']([^"']+)["']""", re.IGNORECASE)
 FORM_RE = re.compile(r"<form\b[^>]*>.*?</form>", re.IGNORECASE | re.DOTALL)
+
+
+def _verify_for(url: str) -> bool:
+    """Skip cert verification only for bare-IP URLs.
+
+    Same rationale as connectivity._probe_gateway: a gateway/portal serving
+    on its bare IP presents a self-signed or portal-hostname cert that will
+    never validate for the IP itself, and we only read the response shape.
+    A real hostname gets normal verification.
+    """
+    host = urlparse(url).hostname or ""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return False
 
 
 @dataclass
@@ -85,8 +102,15 @@ def follow(start_url: str, session: requests.Session | None = None) -> list[Hop]
     url = start_url
 
     for _ in range(MAX_HOPS):
+        verify = _verify_for(url)
+        if not verify:
+            import urllib3
+
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         try:
-            response = session.get(url, allow_redirects=False, timeout=TIMEOUT)
+            response = session.get(
+                url, allow_redirects=False, timeout=TIMEOUT, verify=verify
+            )
         except requests.RequestException as exc:
             log.warning("hop to %s failed: %s", url, exc)
             break
@@ -125,8 +149,13 @@ def fetch_scripts(base_url: str, html: str, session: requests.Session) -> dict[s
         url = urljoin(base_url, src)
         if urlparse(url).scheme not in ("http", "https"):
             continue
+        verify = _verify_for(url)
+        if not verify:
+            import urllib3
+
+            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
         try:
-            response = session.get(url, timeout=TIMEOUT)
+            response = session.get(url, timeout=TIMEOUT, verify=verify)
         except requests.RequestException as exc:
             log.debug("script %s failed: %s", url, exc)
             continue
